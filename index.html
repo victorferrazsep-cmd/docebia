@@ -633,9 +633,16 @@ function getCashReturnPercent(){const stored=localStorage.getItem(CASH_RETURN_KE
 function validReportMonth(value){return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(value||""))}
 function getSelectedReportMonths(){
   const stored=localStorage.getItem(REPORT_MONTHS_KEY);
-  if(stored!==null){try{return [...new Set(JSON.parse(stored).filter(validReportMonth))].sort()}catch{return []}}
+  const current=today().slice(0,7);
+  if(stored!==null){
+    try{
+      return [...new Set([...JSON.parse(stored).filter(validReportMonth),current])].sort();
+    }catch{
+      return [current];
+    }
+  }
   const legacy=localStorage.getItem(REPORT_MONTH_KEY);
-  return [validReportMonth(legacy)?legacy:today().slice(0,7)];
+  return [...new Set([validReportMonth(legacy)?legacy:current,current])].sort();
 }
 function getReportMonths(){
   const selected=getSelectedReportMonths(),current=today().slice(0,7);
@@ -650,6 +657,7 @@ function getReportMonths(){
 function monthOf(date){return String(date||"").slice(0,7)}
 function setReportMonths(){
   const selected=[...document.querySelectorAll("#reportMonthOptions input:checked, .report-month-option input:checked")].map(input=>input.value).filter(validReportMonth);
+  selected.push(today().slice(0,7));
   localStorage.setItem(REPORT_MONTHS_KEY,JSON.stringify([...new Set(selected)].sort()));
   monthLabel();
   refreshAll();
