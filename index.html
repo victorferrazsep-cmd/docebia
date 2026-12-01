@@ -568,7 +568,16 @@ const REPORT_MONTHS_KEY=KEY+"_report_months";
 const PRODUCT_TYPES_KEY=KEY+"_product_types";
 const PRODUCT_TYPE_USAGE_KEY=KEY+"_product_type_usage";
 const brl = v => Number(v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-const today = () => new Date().toISOString().slice(0,10);
+const today = () => {
+  const parts=new Intl.DateTimeFormat("en-US",{
+    timeZone:"America/Sao_Paulo",
+    year:"numeric",
+    month:"2-digit",
+    day:"2-digit"
+  }).formatToParts(new Date());
+  const values=Object.fromEntries(parts.filter(part=>part.type!=="literal").map(part=>[part.type,part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+};
 const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const isConfigured = () => !SUPABASE_URL.includes("COLE_AQUI") && !SUPABASE_ANON_KEY.includes("COLE_AQUI");
 
@@ -942,7 +951,33 @@ window.addOrderItemRow=function(quantity=1,selectedName=""){
   const container=document.getElementById("orderItemRows");if(!container)return;const products=Array.isArray(db.configProducts)?db.configProducts:[];const options=products.map(item=>`<option value="${esc(item.name)}" ${item.name===selectedName?"selected":""}>${esc(item.name)}</option>`).join("");const legacyOption=selectedName&&!products.some(item=>item.name===selectedName)?`<option value="${esc(selectedName)}" selected>${esc(selectedName)}</option>`:"";const row=document.createElement("div");row.className="order-item-row";row.innerHTML=`<input class="input order-item-quantity" type="number" min="1" step="1" value="${esc(quantity)}" aria-label="Qntd Itens" oninput="updateOrderTotal()"><select class="select" aria-label="Item do pedido" onchange="updateOrderTotal()"><option value="">Selecione um produto</option>${options}${legacyOption}</select>`;container.appendChild(row);updateOrderTotal()
 };
 window.updateOrderTotal=function(){const total=[...document.querySelectorAll("#orderItemRows .order-item-row")].reduce((sum,row)=>{const q=Math.max(1,Number(row.querySelector("input").value)||1),name=row.querySelector("select").value,product=db.configProducts.find(item=>item.name===name);return sum+q*(product?Number(product.price)||0:0)},0);const input=document.querySelector('#modalBody input[name="total"]');if(input)input.value=total.toFixed(2)};
-async function saveOrder(e,id){e.preventDefault();const f=new FormData(e.target);const itemsRaw=[...document.querySelectorAll("#orderItemRows .order-item-row")].map(row=>{const q=Math.max(1,parseInt(row.querySelector("input").value,10)||1),name=row.querySelector("select").value;return name?`${q}x ${name}`:""}).filter(Boolean).join(" | ");const obj={id:id||uid(),date:f.get("date"),client:capitalizeName(f.get("client")),items:itemsRaw,total:+f.get("total")||0,payment:f.get("payment")||"",feito:f.has("feito"),pago:f.has("pago"),entregue:f.has("entregue")};try{await saveRow("orders",obj);const local={id:obj.id,date:obj.date,client:obj.client,items:obj.items,total:obj.total,payment:obj.payment,steps:{feito:obj.feito,pago:obj.pago,entregue:obj.entregue}};if(id)db.orders=db.orders.map(o=>o.id===id?local:o);else db.orders.push(local);closeModal();save();notify("Pedido salvo.")}catch(e){notify("Erro ao salvar pedido: "+e.message,true)}}
+async function saveOrder(e,id){
+  e.preventDefault();
+  const f=new FormData(e.target);
+  const itemsRaw=[...document.querySelectorAll("#orderItemRows .order-item-row")].map(row=>{
+    const q=Math.max(1,parseInt(row.querySelector("input").value,10)||1);
+    const name=row.querySelector("select").value;
+    return name?`${q}x ${name}`:"";
+  }).filter(Boolean).join(" | ");
+  if(!itemsRaw){
+    notify("Selecione pelo menos um item do pedido.",true);
+    document.querySelector("#orderItemRows select")?.focus();
+    return;
+  }
+  const obj={id:id||uid(),date:f.get("date"),client:capitalizeName(f.get("client")),items:itemsRaw,total:+f.get("total")||0,payment:f.get("payment")||"",feito:f.has("feito"),pago:f.has("pago"),entregue:f.has("entregue")};
+  const submit=e.submitter;
+  if(submit)submit.disabled=true;
+  try{
+    await saveRow("orders",obj);
+    const local={id:obj.id,date:obj.date,client:obj.client,items:obj.items,total:obj.total,payment:obj.payment,steps:{feito:obj.feito,pago:obj.pago,entregue:obj.entregue}};
+    if(id)db.orders=db.orders.map(o=>o.id===id?local:o);
+    else db.orders.push(local);
+    closeModal();save();notify("Pedido salvo.");
+  }catch(error){
+    if(submit)submit.disabled=false;
+    notify("Erro ao salvar pedido: "+(error.message||error),true);
+  }
+}
 async function deleteOrder(id){
   const order=db.orders.find(item=>item.id===id);if(!order)return;
   askConfirmation("Excluir pedido",`Excluir o pedido de <b>${esc(order.client)}</b>?`,"Excluir pedido",async()=>{
